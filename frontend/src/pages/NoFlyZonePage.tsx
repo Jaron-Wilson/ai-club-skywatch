@@ -3,14 +3,18 @@
 //   - Map: the 16 zones the live detector loads (public/airspace/*.geojson),
 //     colored by type, plus one marker per incursion episode. Dashed outline =
 //     part-time (scheduled / NOTAM) zone; solid = always active.
-//   - Filters: time window, severity, zone type, ongoing-only.
+//   - Filters: time window, severity, zone type, ongoing-only, and a search box
+//     (aircraft hex, zone, severity or demo scenario).
 //   - Side panel: the selected incursion's explanation, or the selected zone's
-//     details, or a ranked list of zones by incursion count.
-//   - Table: every incursion in the window; click a row to fly to it.
+//     details, or a searchable list of zones ranked by incursion count.
+//   - Demo walkthrough: when the rows came from the demo loader, the scenarios
+//     in presenter order with the narrative to read aloud.
+//   - Table: every incursion in the window; click a row (or Enter) to fly to it.
+//     On phones the rows stack as cards.
 //
 // Data refreshes on the app-wide interval (config.refreshIntervalMs).
 // Helpers live in ./nfz/; styles in ./nfz/nfz.css (scoped under .nfz).
-import { Fragment, Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import * as L from "leaflet";
 import { config } from "../config";
 import { useNoFlyZoneDetections } from "../api/hooks";
@@ -28,10 +32,13 @@ import {
   fmtAltBand,
   fmtDuration,
   isOngoing,
+  matchesQuery,
   meta,
+  shortEntity,
   useAirspace,
   zoneColor,
   zoneIdOf,
+  zoneMatchesQuery,
   zoneNameOf,
   zoneTypeOf,
   type ZoneFeature,
@@ -74,6 +81,7 @@ export function NoFlyZonePage() {
   const [severities, setSeverities] = useState<Set<string>>(new Set());
   const [zoneTypes, setZoneTypes] = useState<Set<string>>(new Set());
   const [ongoingOnly, setOngoingOnly] = useState(false);
+  const [query, setQuery] = useState("");
   const [showAircraft, setShowAircraft] = useState(true);
   const [view, setView] = useState<"2d" | "3d">("3d");
   const [selectedZone, setSelectedZone] = useState<string | null>(null);
@@ -81,6 +89,7 @@ export function NoFlyZonePage() {
   const [flyTarget, setFlyTarget] = useState<L.LatLngExpression | L.LatLngBounds | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [now, setNow] = useState(Date.now());
+  const sideRef = useRef<HTMLElement | null>(null);
 
   const { data, loading, error, reload } = useNoFlyZoneDetections({
     since_hours: windowHours,
@@ -110,9 +119,10 @@ export function NoFlyZonePage() {
         (d) =>
           (!severities.size || severities.has(String(d.severity).toLowerCase())) &&
           (!zoneTypes.size || zoneTypes.has(zoneTypeOf(d))) &&
-          (!ongoingOnly || isOngoing(d)),
+          (!ongoingOnly || isOngoing(d)) &&
+          matchesQuery(d, query),
       ),
-    [all, severities, zoneTypes, ongoingOnly],
+    [all, severities, zoneTypes, ongoingOnly, query],
   );
 
   const visible = useMemo(
@@ -152,6 +162,21 @@ export function NoFlyZonePage() {
     [zones],
   );
   const selected = visible.find((d) => d.detection_id === selectedId) ?? null;
+  const firstLoad = loading && !data;
+  // With no response yet every count would read 0, which looks like a quiet
+  // sky: show a placeholder while loading and "n/a" when the API is down.
+  const kpi = (v: string | number) => (data ? v : firstLoad ? "…" : "n/a");
+  const demoRows = useMemo(() => all.filter((d) => demoScenario(d) !== null), [all]);
+
+  // On a phone the detail panel sits below the map; bring it into view when an
+  // incursion is picked from the table or the map, or the click looks like it
+  // did nothing.
+  useEffect(() => {
+    if (!selectedId || !sideRef.current) return;
+    if (window.matchMedia("(max-width: 900px)").matches) {
+      sideRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [selectedId]);
 
   const selectZone = (zoneId: string | null) => {
     setSelectedZone(zoneId);
@@ -172,24 +197,49 @@ export function NoFlyZonePage() {
     setSeverities(new Set());
     setZoneTypes(new Set());
     setOngoingOnly(false);
+    setQuery("");
     setSelectedZone(null);
     setSelectedId(null);
   };
   const anyFilter =
-    severities.size > 0 || zoneTypes.size > 0 || ongoingOnly || selectedZone !== null;
+    severities.size > 0 ||
+    zoneTypes.size > 0 ||
+    ongoingOnly ||
+    query.trim() !== "" ||
+    selectedZone !== null;
 
   return (
     <div className="nfz">
       <header className="nfz-head">
         <div>
-          <h1>No-fly zone monitor</h1>
+          <p className="nfz-eyebrow">
+            SkyWatch <span aria-hidden="true">/</span> SENTINEL air domain
+            <span className="nfz-eyebrow-by">LU AI Club with Xenith Solutions</span>
+          </p>
+          <h1>
+            No-fly zone monitor
+            {demoRows.length > 0 && (
+              <span
+                className="nfz-demo-tag"
+                title="These rows were written by the demo loader (scripts/add_no_fly_zone_detections.py), not the live runner"
+              >
+                Demo data
+              </span>
+            )}
+          </h1>
           <p className="nfz-sub">
             Aircraft entering prohibited, restricted and special-use airspace around KLYH
           </p>
         </div>
-        <div className="nfz-live">
-          <span className={`nfz-dot ${error ? "bad" : ""}`} />
-          {error ? "Offline" : lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : "Loading…"}
+        <div className="nfz-live" role="status" aria-live="polite">
+          <span className={`nfz-dot ${error ? "bad" : ""}`} aria-hidden="true" />
+          {error
+            ? lastUpdated
+              ? `Offline, showing data from ${lastUpdated.toLocaleTimeString()}`
+              : "Offline"
+            : lastUpdated
+              ? `Updated ${lastUpdated.toLocaleTimeString()}`
+              : "Loading…"}
           <button className="btn ghost" onClick={reload} disabled={loading}>
             {loading ? "Refreshing…" : "Refresh"}
           </button>
@@ -198,26 +248,39 @@ export function NoFlyZonePage() {
 
       <NfzHealth />
 
-      {error && <EmptyState kind="error" message={`Couldn't load incursions: ${error}`} />}
+      {error && (
+        <EmptyState
+          kind="error"
+          message={`Couldn't load incursions (${error}). Check that the API is running, then press Refresh.${data ? " Showing the last data received." : ""}`}
+        />
+      )}
       {zoneError && (
         <EmptyState kind="error" message={`Couldn't load airspace polygons: ${zoneError}`} />
       )}
 
       <section className="nfz-kpis">
-        <Kpi label="Ongoing now" value={stats.ongoing} alert={stats.ongoing > 0} />
-        <Kpi label="Incursions" value={stats.total} />
-        <Kpi label="Aircraft" value={stats.aircraft} />
-        <Kpi label="Zones breached" value={stats.zones} />
-        <Kpi label="High / critical" value={stats.severe} alert={stats.severe > 0} />
-        <Kpi label="Longest dwell" value={fmtDuration(stats.longest || null)} />
+        <Kpi label="Ongoing now" value={kpi(stats.ongoing)} alert={stats.ongoing > 0} />
+        <Kpi label="Incursions" value={kpi(stats.total)} />
+        <Kpi label="Aircraft" value={kpi(stats.aircraft)} />
+        <Kpi label="Zones breached" value={kpi(stats.zones)} />
+        <Kpi label="High / critical" value={kpi(stats.severe)} alert={stats.severe > 0} />
+        <Kpi label="Longest dwell" value={kpi(fmtDuration(stats.longest || null))} />
       </section>
 
       <section className="nfz-filters">
         <div className="nfz-seg" role="group" aria-label="Map view">
-          <button className={view === "2d" ? "on" : ""} onClick={() => setView("2d")}>
+          <button
+            className={view === "2d" ? "on" : ""}
+            aria-pressed={view === "2d"}
+            onClick={() => setView("2d")}
+          >
             2D map
           </button>
-          <button className={view === "3d" ? "on" : ""} onClick={() => setView("3d")}>
+          <button
+            className={view === "3d" ? "on" : ""}
+            aria-pressed={view === "3d"}
+            onClick={() => setView("3d")}
+          >
             3D airspace
           </button>
         </div>
@@ -226,6 +289,7 @@ export function NoFlyZonePage() {
             <button
               key={w.hours}
               className={windowHours === w.hours ? "on" : ""}
+              aria-pressed={windowHours === w.hours}
               onClick={() => setWindowHours(w.hours)}
             >
               {w.label}
@@ -233,11 +297,13 @@ export function NoFlyZonePage() {
           ))}
         </div>
 
-        <div className="nfz-chips" aria-label="Severity">
+        <div className="nfz-chips" role="group" aria-label="Severity">
+          <span className="nfz-group-label" aria-hidden="true">Severity</span>
           {SEVERITIES.map((s) => (
             <button
               key={s}
               className={`nfz-chip ${severities.has(s) ? "on" : ""}`}
+              aria-pressed={severities.has(s)}
               style={{ ["--chip" as string]: `var(--sev-${s})` }}
               onClick={() => setSeverities((cur) => toggle(cur, s))}
             >
@@ -246,11 +312,13 @@ export function NoFlyZonePage() {
           ))}
         </div>
 
-        <div className="nfz-chips" aria-label="Zone type">
+        <div className="nfz-chips" role="group" aria-label="Zone type">
+          <span className="nfz-group-label" aria-hidden="true">Zone</span>
           {ZONE_TYPES.map((z) => (
             <button
               key={z.type}
               className={`nfz-chip ${zoneTypes.has(z.type) ? "on" : ""}`}
+              aria-pressed={zoneTypes.has(z.type)}
               style={{ ["--chip" as string]: z.color }}
               onClick={() => setZoneTypes((cur) => toggle(cur, z.type))}
             >
@@ -327,7 +395,7 @@ export function NoFlyZonePage() {
         </div>
         )}
 
-        <aside className="nfz-side">
+        <aside className="nfz-side" ref={sideRef} aria-label="Details">
           {selected ? (
             <IncursionDetail
               d={selected}
@@ -343,10 +411,19 @@ export function NoFlyZonePage() {
               onClose={() => selectZone(null)}
             />
           ) : (
-            <ZoneList zones={zones} hitCounts={hitCounts} onSelect={selectZone} />
+            <ZoneList
+              zones={zones}
+              hitCounts={hitCounts}
+              loading={!zones.length && !zoneError}
+              onSelect={selectZone}
+            />
           )}
         </aside>
       </section>
+
+      {demoRows.length > 0 && (
+        <DemoWalkthrough rows={demoRows} selectedId={selectedId} onSelect={selectIncursion} />
+      )}
 
       <section className="nfz-table-wrap">
         <div className="nfz-table-head">
@@ -354,20 +431,35 @@ export function NoFlyZonePage() {
             Incursions
             {selectedZone && <span className="nfz-pill">{selectedZone}</span>}
           </h2>
-          <span className="nfz-muted">
-            {visible.length} shown · last {WINDOWS.find((w) => w.hours === windowHours)?.label}
-          </span>
+          <div className="nfz-table-tools">
+            <input
+              type="search"
+              className="nfz-search"
+              placeholder="Search aircraft, zone, severity, scenario"
+              aria-label="Search incursions"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <span className="nfz-muted">
+              {visible.length} of {all.length} · last{" "}
+              {WINDOWS.find((w) => w.hours === windowHours)?.label}
+            </span>
+          </div>
         </div>
         {visible.length === 0 ? (
-          <EmptyState
-            message={
-              loading && !data
-                ? "Loading incursions…"
-                : all.length
-                  ? "No incursions match these filters."
-                  : "No incursions in this window. Quiet skies."
-            }
-          />
+          error && !data ? (
+            <EmptyState message="No incursions to show while the API is unreachable." />
+          ) : (
+            <EmptyState
+              message={
+                firstLoad
+                  ? "Loading incursions…"
+                  : all.length
+                    ? "No incursions match these filters."
+                    : "No incursions in this window. Quiet skies: see the detector status line above to confirm it is running."
+              }
+            />
+          )
         ) : (
           <div className="nfz-scroll">
             <table className="table nfz-table">
@@ -386,20 +478,35 @@ export function NoFlyZonePage() {
               <tbody>
                 {visible.map((d) => {
                   const alt = meta(d).extras?.altitude_ft;
+                  const demo = demoScenario(d);
+                  const isSel = d.detection_id === selectedId;
                   return (
                     <tr
                       key={d.detection_id}
-                      className={d.detection_id === selectedId ? "sel" : ""}
+                      className={isSel ? "sel" : ""}
+                      tabIndex={0}
+                      aria-selected={isSel}
                       onClick={() => selectIncursion(d.detection_id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          selectIncursion(d.detection_id);
+                        }
+                      }}
                     >
-                      <td>
+                      <td data-label="Status">
                         <Status d={d} />
                       </td>
-                      <td>
+                      <td data-label="Severity">
                         <SeverityBadge severity={d.severity} />
                       </td>
-                      <td className="mono">{d.entity_id}</td>
-                      <td>
+                      <td data-label="Aircraft">
+                        <span className="mono" title={d.entity_id}>
+                          {shortEntity(d.entity_id)}
+                        </span>
+                        {demo && <div className="nfz-muted small">{demo.name}</div>}
+                      </td>
+                      <td data-label="Zone">
                         <span
                           className="nfz-type"
                           style={{ background: zoneColor(zoneTypeOf(d)) }}
@@ -407,13 +514,17 @@ export function NoFlyZonePage() {
                         />
                         {zoneIdOf(d)}
                       </td>
-                      <td>{typeof alt === "number" ? `${Math.round(alt).toLocaleString()} ft` : "—"}</td>
-                      <td>{fmtDuration(durationSeconds(d, now))}</td>
-                      <td>{new Date(d.temporal_bounds_start).toLocaleString()}</td>
+                      <td data-label="Altitude">
+                        {typeof alt === "number" ? `${Math.round(alt).toLocaleString()} ft` : "—"}
+                      </td>
+                      <td data-label="Dwell">{fmtDuration(durationSeconds(d, now))}</td>
+                      <td data-label="Started">{fmtStart(d.temporal_bounds_start, now)}</td>
                       {/* When it left the zone, not last_detected_at: that column is
                           when the row was last written, which for a batch load
                           is the same moment for every row. */}
-                      <td>{isOngoing(d) ? "still inside" : fmtAgo(d.temporal_bounds_end, now)}</td>
+                      <td data-label="Left zone">
+                        {isOngoing(d) ? "still inside" : fmtAgo(d.temporal_bounds_end, now)}
+                      </td>
                     </tr>
                   );
                 })}
@@ -437,6 +548,77 @@ function Kpi({ label, value, alert }: { label: string; value: string | number; a
   );
 }
 
+// Today's starts as a time only; older ones with the date, so the column stays narrow.
+function fmtStart(iso: string, now: number): string {
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return "unknown";
+  return t.toDateString() === new Date(now).toDateString()
+    ? t.toLocaleTimeString()
+    : t.toLocaleString();
+}
+
+// Presenter view of the demo loader's scenarios: what each one shows, newest
+// first (the loader writes them in manifest order, newest first), with the
+// narrative from SCENARIOS.json to read aloud. Only stored fields are shown.
+function DemoWalkthrough({
+  rows,
+  selectedId,
+  onSelect,
+}: {
+  rows: Detection[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}) {
+  // One entry per scenario; a scenario that fires in more than one zone (the
+  // Fort Pickett pass) lists its zones together.
+  const scenarios = useMemo(() => {
+    const by = new Map<string, { name: string; narrative: string | null; rows: Detection[] }>();
+    for (const d of rows) {
+      const s = demoScenario(d);
+      if (!s) continue;
+      const cur = by.get(s.name) ?? { name: s.name, narrative: s.narrative, rows: [] };
+      cur.rows.push(d);
+      by.set(s.name, cur);
+    }
+    const end = (d: Detection) => Date.parse(d.temporal_bounds_end ?? d.temporal_bounds_start);
+    return [...by.values()]
+      .map((s) => ({ ...s, rows: s.rows.slice().sort((a, b) => sevRank(b) - sevRank(a)) }))
+      .sort((a, b) => Math.max(...b.rows.map(end)) - Math.max(...a.rows.map(end)));
+  }, [rows]);
+
+  return (
+    <details className="nfz-walk">
+      <summary>
+        <span className="nfz-walk-title">Demo walkthrough</span>
+        <span className="nfz-muted nfz-walk-sub">
+          {scenarios.length} scenario{scenarios.length === 1 ? "" : "s"} loaded by the demo
+          loader. Pick one to read its story and focus it on the map.
+        </span>
+      </summary>
+      <ol>
+        {scenarios.map((s) => {
+          const top = s.rows[0];
+          const on = s.rows.some((d) => d.detection_id === selectedId);
+          return (
+            <li key={s.name} className={on ? "on" : ""}>
+              <button onClick={() => onSelect(top.detection_id)} aria-pressed={on}>
+                <span className="nfz-walk-head">
+                  <SeverityBadge severity={top.severity} />
+                  <b className="mono">{s.name}</b>
+                  <span className="nfz-muted small">
+                    {s.rows.map((d) => zoneIdOf(d)).join(", ")}
+                  </span>
+                </span>
+                {s.narrative && <span className="nfz-walk-text">{s.narrative}</span>}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </details>
+  );
+}
+
 function Status({ d }: { d: Detection }) {
   return isOngoing(d) ? (
     <span className="nfz-status live">● Ongoing</span>
@@ -448,13 +630,16 @@ function Status({ d }: { d: Detection }) {
 function ZoneList({
   zones,
   hitCounts,
+  loading,
   onSelect,
 }: {
   zones: ZoneFeature[];
   hitCounts: Map<string, number>;
+  loading: boolean;
   onSelect: (id: string) => void;
 }) {
-  const ranked = [...zones].sort(
+  const [q, setQ] = useState("");
+  const ranked = zones.filter((z) => zoneMatchesQuery(z.properties, q)).sort(
     (a, b) =>
       (hitCounts.get(b.properties.zone_id) ?? 0) - (hitCounts.get(a.properties.zone_id) ?? 0) ||
       ZONE_TYPES.findIndex((z) => z.type === a.properties.zone_type) -
@@ -465,24 +650,50 @@ function ZoneList({
     <>
       <h3 className="nfz-side-title">Monitored zones ({zones.length})</h3>
       <p className="nfz-muted nfz-hint">Click a zone here or on the map to focus it.</p>
-      <ul className="nfz-zones">
-        {ranked.map((z) => {
-          const p = z.properties;
-          const n = hitCounts.get(p.zone_id) ?? 0;
-          return (
-            <li key={p.zone_id} onClick={() => onSelect(p.zone_id)}>
-              <span className="nfz-type" style={{ background: zoneColor(p.zone_type) }} />
-              <span className="nfz-zone-name">
-                {p.zone_id}
-                <small>
-                  {p.zone_type} · {fmtAltBand(p)}
-                </small>
-              </span>
-              <span className={`nfz-count ${n ? "hot" : ""}`}>{n}</span>
-            </li>
-          );
-        })}
-      </ul>
+      <input
+        type="search"
+        className="nfz-search nfz-zone-search"
+        placeholder="Find a zone (P-56, MOA, Fort Pickett)"
+        aria-label="Find a zone"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+      />
+      {loading ? (
+        <p className="nfz-muted">Loading airspace…</p>
+      ) : ranked.length === 0 ? (
+        <p className="nfz-muted">No zone matches "{q}".</p>
+      ) : (
+        <ul className="nfz-zones">
+          {ranked.map((z) => {
+            const p = z.properties;
+            const n = hitCounts.get(p.zone_id) ?? 0;
+            return (
+              <li key={p.zone_id}>
+                <button
+                  onClick={() => onSelect(p.zone_id)}
+                  aria-label={`${p.zone_id}, ${p.zone_type}, ${n} incursion${n === 1 ? "" : "s"}`}
+                >
+                  <span className="nfz-type" style={{ background: zoneColor(p.zone_type) }} />
+                  <span className="nfz-zone-name">
+                    {p.zone_id}
+                    {/* The long name helps with real places (Fort Pickett) but
+                        repeats the id for P-56 #2, so skip it when it does. */}
+                    {p.name && !p.zone_id.startsWith(p.name) && (
+                      <small className="nfz-zone-long" title={p.name}>
+                        {p.name}
+                      </small>
+                    )}
+                    <small>
+                      {p.zone_type} · {fmtAltBand(p)}
+                    </small>
+                  </span>
+                  <span className={`nfz-count ${n ? "hot" : ""}`}>{n}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </>
   );
 }

@@ -109,6 +109,42 @@ export function durationSeconds(d: Detection, now = Date.now()): number | null {
   return null;
 }
 
+/** "icao24:a1b2c3" -> "a1b2c3": the prefix is the same on every row. */
+export const shortEntity = (id: string | null | undefined) =>
+  String(id ?? "").replace(/^icao24:/i, "");
+
+/**
+ * Free-text search over what a presenter or analyst would type: the aircraft
+ * hex, the zone id or name, the zone type, the severity, or the demo scenario.
+ * Case-insensitive; every word must match somewhere.
+ */
+export function matchesQuery(d: Detection, query: string): boolean {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const m = meta(d) as Record<string, unknown>;
+  const hay = [
+    d.entity_id,
+    d.zone_id,
+    d.zone_name,
+    d.zone_type,
+    d.severity,
+    typeof m.demo_scenario === "string" ? m.demo_scenario : "",
+  ]
+    .map((v) => String(v ?? "").toLowerCase())
+    .join(" ");
+  return words.every((w) => hay.includes(w));
+}
+
+/** The same search for a zone in the zone list: id, name, type or controller. */
+export function zoneMatchesQuery(p: ZoneProperties, query: string): boolean {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = [p.zone_id, p.name, p.zone_type, p.controlling_agency]
+    .map((v) => String(v ?? "").toLowerCase())
+    .join(" ");
+  return words.every((w) => hay.includes(w));
+}
+
 // ---- formatting --------------------------------------------------------------
 
 export function fmtDuration(sec: number | null): string {

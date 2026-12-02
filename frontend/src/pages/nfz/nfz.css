@@ -558,3 +558,265 @@
   margin-top: 4px;
   font-size: 11.5px;
 }
+
+/* ---- page polish: branding, search, walkthrough, keyboard, phone cards ---- */
+.nfz-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0 0 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.nfz-eyebrow-by {
+  color: var(--muted);
+  font-weight: 500;
+  letter-spacing: 0.6px;
+}
+.nfz-head h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.nfz-demo-tag {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  cursor: help;
+}
+.nfz-group-label {
+  align-self: center;
+  margin-right: 2px;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+/* Visible keyboard focus on every control the page owns. */
+.nfz button:focus-visible,
+.nfz input:focus-visible,
+.nfz summary:focus-visible,
+.nfz-table tbody tr:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.nfz-search {
+  width: 280px;
+  max-width: 100%;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.nfz-search::placeholder {
+  color: var(--muted);
+}
+.nfz-zone-search {
+  width: 100%;
+  margin-bottom: 6px;
+}
+.nfz-table-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 14px;
+}
+
+/* Zone rows are buttons now (keyboard reachable); keep the old row look. */
+.nfz-zones li {
+  padding: 0;
+  cursor: default;
+}
+.nfz-zones li button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 6px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* ---- demo walkthrough ---- */
+.nfz-walk {
+  margin-top: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+.nfz-walk summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.nfz-walk summary::-webkit-details-marker {
+  display: none;
+}
+.nfz-walk-title::before {
+  content: "";
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin-right: 8px;
+  border-left: 6px solid var(--accent);
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  transition: transform 0.15s;
+}
+.nfz-walk[open] .nfz-walk-title::before {
+  transform: rotate(90deg);
+}
+.nfz-walk-sub {
+  font-weight: 400;
+}
+.nfz-zone-long {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nfz-walk ol {
+  list-style: none;
+  margin: 10px 0 2px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 8px;
+  counter-reset: walk;
+}
+.nfz-walk li {
+  counter-increment: walk;
+}
+.nfz-walk li button {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  gap: 6px;
+  text-align: left;
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 9px 11px;
+  font: inherit;
+  cursor: pointer;
+}
+.nfz-walk li button:hover {
+  border-color: var(--border);
+}
+.nfz-walk li.on button {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--raised));
+}
+.nfz-walk-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 13px;
+}
+.nfz-walk-head::before {
+  content: counter(walk);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.nfz-walk-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* ---- phones: incursion rows become cards ---- */
+@media (max-width: 700px) {
+  .nfz {
+    padding: 16px 12px 48px;
+  }
+  .nfz-head h1 {
+    font-size: 22px;
+  }
+  .nfz-table-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .nfz-table-tools {
+    justify-content: space-between;
+  }
+  .nfz-search {
+    width: 100%;
+  }
+  .nfz-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .nfz-table,
+  .nfz-table tbody {
+    display: block;
+  }
+  .nfz-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 10px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .nfz-table td {
+    display: block;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    font-size: 13.5px;
+  }
+  /* Severity and aircraft lead the card; status moves to the end. */
+  .nfz-table td:nth-child(1) {
+    order: 9;
+  }
+  .nfz-table td:nth-child(3) {
+    grid-column: span 2;
+  }
+  .nfz-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 10.5px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+  .nfz-measure {
+    grid-template-columns: 1fr;
+  }
+  .nfz-walk ol {
+    grid-template-columns: 1fr;
+  }
+}
